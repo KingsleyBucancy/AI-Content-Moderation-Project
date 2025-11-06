@@ -1,0 +1,817 @@
+{
+  "name": "content-moderation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-moderation",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "35306299-4eba-4eac-bca3-e95abb4eb3c8",
+      "name": "Webhook",
+      "webhookId": "e9a32d8e-ddcb-4269-a192-3e98e1e53038"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "72590477-aeee-4caf-af02-58039bdcbc93",
+              "name": "content",
+              "value": "={{ $json[\"body\"]?.content || $json[\"content\"] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "2a3ad143-9d66-4270-93d9-868d7f97229f",
+              "name": "user_id",
+              "value": "={{ $json[\"body\"]?.user_id || $json.user_id || 'anonymous' }}",
+              "type": "string"
+            },
+            {
+              "id": "7067718f-d755-44d3-8066-35eee34b220d",
+              "name": "timestamp",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "10746403-aeba-4d54-8af4-5b8b2a323311",
+      "name": "Set"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.item.json;\nlet predictions = Array.isArray(raw[0]) ? raw[0] : raw;\n\n// find the highest-score label\nlet maxScore = 0;\nlet classification = \"acceptable\";\nlet allScores = {};\n\nfor (const p of predictions) {\n  allScores[p.label] = p.score;\n  if (p.score > maxScore) {\n    maxScore = p.score;\n    classification = p.label;\n  }\n}\n\n// smarter status logic\nlet status;\nif ([\"toxic\",\"severe_toxic\",\"threat\"].includes(classification) && maxScore >= 0.3) {\n  status = \"blocked\";                 // clearly toxic\n} else if (maxScore < 0.7 || [\"obscene\",\"insult\"].includes(classification)) {\n  status = \"needs_review\";            // uncertain or mildly offensive\n} else {\n  status = \"acceptable\";              // clean\n}\n\nreturn [\n  {\n    json: {\n      content: $json[\"content\"],\n      user_id: $json[\"user_id\"],\n      timestamp: new Date().toISOString(),\n      classification,\n      confidence_score: maxScore,\n      status,\n      all_scores: allScores\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        0
+      ],
+      "id": "2140e645-451c-4471-b80c-ac294e287310",
+      "name": "Process AI Response",
+      "executeOnce": false,
+      "alwaysOutputData": false,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api-inference.huggingface.co/models/unitary/toxic-bert",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "huggingFaceApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"inputs\": \"={{ $node['Set'].json['content'] }}\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        624,
+        0
+      ],
+      "id": "dcb8fb70-25ef-4e9d-8859-4a6c221fa328",
+      "name": "Hugging Face",
+      "notesInFlow": false,
+      "retryOnFail": false,
+      "executeOnce": false,
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JlDP9zl7VgtbqR97",
+          "name": "Header Auth account"
+        },
+        "huggingFaceApi": {
+          "id": "hxVGe2oM0prZuetf",
+          "name": "HuggingFaceApi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{$json[\"status\"]}}",
+                    "rightValue": "acceptable",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "fa92c6a1-3a58-4d3c-a640-ef39ee8f2157"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f38d571e-661d-4efb-bd90-9f814777646b",
+                    "leftValue": "={{$json[\"status\"]}}",
+                    "rightValue": "needs_review",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5ecc3491-59dc-47ab-ac4b-f1680d7a5b70",
+                    "leftValue": "={{$json[\"status\"]}}",
+                    "rightValue": "blocked",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        1040,
+        -16
+      ],
+      "id": "422934a8-bbf3-4708-838b-a323c83bca6e",
+      "name": "Router - Status Switch"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/content_submissions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": \"{{ $json.content }}\",\n  \"user_id\": \"{{ $json.user_id }}\",\n  \"classification\": \"{{ $json.classification }}\",\n  \"confidence_score\": {{ $json.confidence_score }},\n  \"status\": \"acceptable\",\n  \"processed_at\": \"{{ $now.toISO() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1248,
+        -224
+      ],
+      "id": "ac3c01eb-d5eb-4362-83a0-387c786f3050",
+      "name": "Supabase - Insert Content (acceptable)",
+      "alwaysOutputData": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "JlDP9zl7VgtbqR97",
+          "name": "Header Auth account"
+        },
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/audit_log",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content_id\": \"{{ $json[0].id }}\",\n  \"action\": \"acceptable\",\n  \"classification\": \"{{ $('Process AI Response').item.json.classification }}\",\n  \"confidence_score\": {{ $('Process AI Response').item.json.confidence_score }},\n  \"details\": {{ JSON.stringify($('Process AI Response').item.json.all_scores) }}\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1456,
+        -224
+      ],
+      "id": "c12b6282-0e7e-44c8-9fb0-7756dada7ed5",
+      "name": "Supabase - Audit Log (acceptable)",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/content_submissions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": \"{{ $json.content }}\",\n  \"user_id\": \"{{ $json.user_id }}\",\n  \"classification\": \"{{ $json.classification }}\",\n  \"confidence_score\": {{ $json.confidence_score }},\n  \"status\": \"needs_review\",\n  \"processed_at\": \"{{ $now.toISO() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1248,
+        0
+      ],
+      "id": "5221f459-00ac-458c-80e6-80325bf88a4e",
+      "name": "Supabase - Insert Content (needs_review)",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/moderation_queue",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content_id",
+              "value": "=`{{$json[\"id\"]"
+            },
+            {
+              "name": "content",
+              "value": "={{$json[\"content\"]}}"
+            },
+            {
+              "name": "classification",
+              "value": "={{$json[\"classification\"]}}"
+            },
+            {
+              "name": "confidence_score",
+              "value": "={{$json[\"confidence_score\"]}}"
+            },
+            {
+              "name": "reviewed",
+              "value": "false"
+            },
+            {
+              "name": "queued_at",
+              "value": "={{$json[\"timestamp\"]}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1472,
+        0
+      ],
+      "id": "967c204f-65a4-4525-aa44-0a5c1f307cd0",
+      "name": "Supabase - Moderation Queue",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/audit_log",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content_id\": \"{{ $json[0].id }}\",\n  \"action\": \"needs_review\",\n  \"classification\": \"{{ $('Process AI Response').item.json.classification }}\",\n  \"confidence_score\": {{ $('Process AI Response').item.json.confidence_score }},\n  \"details\": {{ JSON.stringify($('Process AI Response').item.json.all_scores) }}\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1664,
+        -16
+      ],
+      "id": "94075f8d-97f1-4629-aa97-efcb7ce30851",
+      "name": "Supabase - Audit Log (needs_review)",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/content_submissions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": \"{{ $json.content }}\",\n  \"user_id\": \"{{ $json.user_id }}\",\n  \"classification\": \"{{ $json.classification }}\",\n  \"confidence_score\": {{ $json.confidence_score }},\n  \"status\": \"blocked\",\n  \"processed_at\": \"{{ $now.toISO() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1264,
+        224
+      ],
+      "id": "d0af6ed6-957e-41f1-9b11-856d17340f85",
+      "name": "Supabase - Insert Content (blocked)",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/flagged_content",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1tcmVvc3FmeHNxbXNldG1kd2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE1MDM5MDEsImV4cCI6MjA3NzA3OTkwMX0.JLjO3uZ4Z5av5V6Dsf8QfE06bdCtS53l_JpQRnGl4yU"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1tcmVvc3FmeHNxbXNldG1kd2V6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE1MDM5MDEsImV4cCI6MjA3NzA3OTkwMX0.JLjO3uZ4Z5av5V6Dsf8QfE06bdCtS53l_JpQRnGl4yU"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"content\": \"{{ $('Process AI Response').item.json.content }}\",\n  \"reason\": \"{{ $('Process AI Response').item.json.classification }}\",\n  \"user_notified\": false\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1472,
+        224
+      ],
+      "id": "a51e001b-1aa5-43df-bd3d-1b81c6260180",
+      "name": "Supabase - Flagged Content",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "47163769-d377-47ef-915c-21669a63e0b6",
+              "name": "={\n  \"user_id\": \"={{ $node['Process AI Response'].json.user_id }}\",\n  \"message\": \"Your content has been flagged for violating community guidelines\",\n  \"reason\": \"={{ $node['Process AI Response'].json.classification }}\",\n  \"timestamp\": \"={{ $now.toISO() }}\"\n}\n",
+              "value": "notification",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1872,
+        112
+      ],
+      "id": "d529f581-5b91-423d-a92b-f8146557ab54",
+      "name": "Notify User (simulated)"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1888,
+        -96
+      ],
+      "id": "be070323-5543-4c93-9fe8-7e755f0b58cf",
+      "name": "Merge 1: Acceptable + Needs Review"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2272,
+        96
+      ],
+      "id": "5cf6eefb-9936-40f2-8e1c-234629ab5ba0",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all items from previous nodes\nconst items = $input.all();\nconst today = new Date().toISOString().split('T')[0];\n\nconsole.log(\"=== AGGREGATING METRICS ===\");\nconsole.log(\"Total items to process:\", items.length);\n\n// Handle empty case\nif (items.length === 0) {\n  return [{\n    json: {\n      date: today,\n      avg_confidence: 0,\n      total_predictions: 0,\n      classification_distribution: {}\n    }\n  }];\n}\n\n// Initialize aggregation variables\nlet totalPredictions = 0;\nlet confidenceSum = 0;\nlet classificationCounts = {};\n\n// Process each item\nitems.forEach((item, index) => {\n  const data = item.json;\n  \n  console.log(`Item ${index}:`, JSON.stringify(data));\n  \n  // Get classification and confidence from the data\n  const classification = data.classification || 'unknown';\n  const confidence = parseFloat(data.confidence_score || data.confidence || 0);\n  \n  // Accumulate\n  totalPredictions++;\n  confidenceSum += confidence;\n  \n  // Count classifications\n  if (!classificationCounts[classification]) {\n    classificationCounts[classification] = 0;\n  }\n  classificationCounts[classification]++;\n});\n\n// Calculate average\nconst avgConfidence = totalPredictions > 0 \n  ? parseFloat((confidenceSum / totalPredictions).toFixed(4))\n  : 0;\n\nconsole.log(\"=== AGGREGATION RESULTS ===\");\nconsole.log(\"Total predictions:\", totalPredictions);\nconsole.log(\"Average confidence:\", avgConfidence);\nconsole.log(\"Classification distribution:\", classificationCounts);\n\n// Return single aggregated record\nreturn [{\n  json: {\n    date: today,\n    avg_confidence: avgConfidence,\n    total_predictions: totalPredictions,\n    classification_distribution: classificationCounts\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2480,
+        96
+      ],
+      "id": "2894593e-35d7-4130-addc-89d7514a9c83",
+      "name": "Update Model Metrics",
+      "alwaysOutputData": false,
+      "executeOnce": false,
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/model_metrics",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "date",
+              "value": "={{ $json.date }}"
+            },
+            {
+              "name": "avg_confidence",
+              "value": "={{ $json.avg_confidence }}"
+            },
+            {
+              "name": "total_predictions",
+              "value": "={{ $json.total_predictions }}"
+            },
+            {
+              "name": "classification_distribution",
+              "value": "={{ $json.classification_distribution }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2896,
+        96
+      ],
+      "id": "e853fc4d-3c45-46cc-9da2-2dc5d120d0f5",
+      "name": "Supabase - Update Metrics",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n         \"success\": true,\n         \"message\": \"Content received and is being processed\",\n         \"timestamp\": \"={{ $now.toISO() }}\"\n       }",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        416,
+        0
+      ],
+      "id": "12b46d7d-1eff-4634-b6ba-c7daceda9949",
+      "name": "Respond to Webhook1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check what we're trying to send\nconsole.log(\"=== METRICS DATA ===\");\nconsole.log(JSON.stringify($input.item.json, null, 2));\n\n// Pass data through\nreturn [$input.item];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        96
+      ],
+      "id": "7dd88c8f-6ccb-4bcd-95e6-0a644b640538",
+      "name": "Debug Metrics Data"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hugging Face": {
+      "main": [
+        [
+          {
+            "node": "Process AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process AI Response": {
+      "main": [
+        [
+          {
+            "node": "Router - Status Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router - Status Switch": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Insert Content (acceptable)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Supabase - Insert Content (needs_review)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Supabase - Insert Content (blocked)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Insert Content (acceptable)": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Audit Log (acceptable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Insert Content (needs_review)": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Moderation Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Moderation Queue": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Audit Log (needs_review)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Insert Content (blocked)": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Flagged Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Flagged Content": {
+      "main": [
+        [
+          {
+            "node": "Notify User (simulated)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Audit Log (acceptable)": {
+      "main": [
+        [
+          {
+            "node": "Merge 1: Acceptable + Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Audit Log (needs_review)": {
+      "main": [
+        [
+          {
+            "node": "Merge 1: Acceptable + Needs Review",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Notify User (simulated)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge 1: Acceptable + Needs Review": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Update Model Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Model Metrics": {
+      "main": [
+        [
+          {
+            "node": "Debug Metrics Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Update Metrics": {
+      "main": [
+        []
+      ]
+    },
+    "Respond to Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Hugging Face",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Debug Metrics Data": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Update Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "b706c88d-ffe4-4867-93c0-bbc4abd6f597",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3aa2d2b5b403eb9bacabf9be27ab8c2a52eea9de06fc598238f781b21c0de7a9"
+  },
+  "id": "qLplnl2jgmytEkW0",
+  "tags": [
+    {
+      "createdAt": "2025-10-26T22:37:59.350Z",
+      "updatedAt": "2025-10-26T22:37:59.350Z",
+      "id": "D0Texik4sBGx2vjL",
+      "name": "Content Moderation Syste"
+    }
+  ]
+}

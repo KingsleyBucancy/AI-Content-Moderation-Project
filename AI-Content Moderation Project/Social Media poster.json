@@ -1,0 +1,167 @@
+{
+  "name": "Social Media poster",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7ebc14a1-4e48-49e3-bbc4-963187069bdf",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "url": "https://mmreosqfxsqmsetmdwez.supabase.co/rest/v1/content_submissions?select=status&order=created_at.desc&limit=100",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "0d7e2d3f-1386-46cf-9124-4a6681819e46",
+      "name": "Supabase - Get Acceptable Content",
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "JqKCpEk2cCQppj4h",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// Count by status\nconst stats = {\n  acceptable: 0,\n  needs_review: 0,\n  blocked: 0,\n  total: items.length\n};\n\nitems.forEach(item => {\n  const status = item.json.status;\n  if (stats[status] !== undefined) {\n    stats[status]++;\n  }\n});\n\n// Create summary post\nconst date = new Date().toLocaleDateString();\nconst postText = `📊 Content Moderation Update (${date})\n\n✅ Approved: ${stats.acceptable}\n⚠️ Under Review: ${stats.needs_review}\n🚫 Blocked: ${stats.blocked}\n\nTotal processed: ${stats.total}\n\n#ContentModeration #AI #Safety`;\n\nreturn [{\n  json: {\n    postText: postText,\n    stats: stats,\n    timestamp: new Date().toISOString()\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "4eee9c82-d24f-4f56-9e87-38e33ba9f2da",
+      "name": "Format - Social Post"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Simulate posting to social media\nconst postText = $json.postText;\n\nconsole.log(\"=== SIMULATED SOCIAL MEDIA POST ===\");\nconsole.log(\"Platform: Twitter/X\");\nconsole.log(\"Content:\", postText);\nconsole.log(\"Timestamp:\", new Date().toISOString());\nconsole.log(\"===================================\");\n\nreturn [{\n  json: {\n    success: true,\n    platform: \"twitter\",\n    post_id: \"simulated_\" + Date.now(),\n    content: postText,\n    posted_at: new Date().toISOString(),\n    note: \"This is a simulated post for demonstration purposes\"\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        0
+      ],
+      "id": "199f8472-f69a-4ce1-8ec3-31d0a962bb6a",
+      "name": "Simulate Social Media Post"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://discord.com/api/webhooks/1432804639517970532/5MnPodVWzCqp_Kx6kJMgo9In_RNcwlbzbP5GI4xwTJC6-Oluf2WOyvik4skaH3Y1Bzee",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content",
+              "value": "={{ $json.postText }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        704,
+        0
+      ],
+      "id": "e1d712f0-a5f3-4fd7-9202-390c5dff725a",
+      "name": "Post to Discord"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Supabase - Get Acceptable Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase - Get Acceptable Content": {
+      "main": [
+        [
+          {
+            "node": "Format - Social Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format - Social Post": {
+      "main": [
+        [
+          {
+            "node": "Post to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simulate Social Media Post": {
+      "main": [
+        []
+      ]
+    },
+    "Post to Discord": {
+      "main": [
+        [
+          {
+            "node": "Simulate Social Media Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "99da95bb-bfa3-4443-a6d0-e62c3f5fac57",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3aa2d2b5b403eb9bacabf9be27ab8c2a52eea9de06fc598238f781b21c0de7a9"
+  },
+  "id": "dXA0aAT1h5E6hyFq",
+  "tags": [
+    {
+      "createdAt": "2025-10-27T08:26:20.097Z",
+      "updatedAt": "2025-10-27T08:26:20.097Z",
+      "id": "3gEmsfH6P1ZgOPZx",
+      "name": "Social Media Poster"
+    }
+  ]
+}
